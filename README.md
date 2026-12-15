@@ -47,8 +47,13 @@ five application showcases and every pre-recorded drive, works without it.
   ```
 - **~8 GB RAM.** OSRM in particular is memory-hungry during preprocessing; add swap if you hit an
   OOM kill during `prepare_osrm.sh`.
-- Optional: `sudo modprobe tcp_bbr` on the host if you want BBR selectable as a congestion-control
-  option. Cubic and Reno always work. Containers cannot load kernel modules themselves.
+- Optional, for BBR as a selectable congestion control. Containers cannot load kernel modules, so
+  this is a host action, and `modprobe` alone does not survive a reboot:
+  ```bash
+  echo tcp_bbr | sudo tee /etc/modules-load.d/tcp_bbr.conf   # persist across reboots
+  sudo modprobe tcp_bbr                                      # and load it now
+  ```
+  Cubic and Reno always work without this.
 
 ## Research data
 
@@ -72,7 +77,7 @@ models/
 ```
 
 The test suite reports this state explicitly rather than failing: without `models/` it is
-118 passed, 46 skipped; with it, 164 passed.
+119 passed, 46 skipped; with it, 165 passed.
 
 ## Using the dashboard
 
@@ -109,7 +114,7 @@ python -m backend.models.garcia_fit        # (re)fit delay/jitter from real RTT 
 python -m backend.models.wetlinks          # print rain-bucket bandwidth factors
 python -m backend.geocoding "Osnabrück"    # place name -> coordinates
 
-python -m pytest backend/tests/ -m "not docker"   # 164 unit tests, no Docker
+python -m pytest backend/tests/ -m "not docker"   # 165 unit tests, no Docker
 python -m pytest backend/tests/ -m docker         # 8 integration tests vs a running stack
 ```
 
@@ -170,8 +175,11 @@ Only if you run the backend on the host as a non-root user do you need a sudoers
 <user> ALL=(root) NOPASSWD: /usr/bin/nsenter -t [0-9]* -n /usr/sbin/sysctl -w net.ipv4.tcp_congestion_control=*
 ```
 
-**BBR not offered.** Run `sudo modprobe tcp_bbr` on the host, then re-check
-`GET /api/system/congestion-controls`.
+**BBR not offered.** The `tcp_bbr` module isn't loaded on the host. See Requirements above for
+the persistent form — a bare `modprobe` is lost on the next reboot, and because the containers
+restart on their own (`restart: unless-stopped`) the stack comes back up looking healthy while
+BBR has quietly disappeared. Check with `sysctl -n net.ipv4.tcp_available_congestion_control` on
+the host, then `GET /api/system/congestion-controls`.
 
 **`prepare_osrm.sh` restarts a stage that already succeeded.** Its extract/partition/customize
 stages are cached by file mtime. If you copied `docker/osrm-data/` from another machine, `touch` the
